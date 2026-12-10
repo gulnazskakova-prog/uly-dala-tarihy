@@ -325,6 +325,12 @@ body.phone{background:linear-gradient(#0f5257,#0b3d2e 40%,#06261d);min-height:10
 .ph table.res th small,.ph table.res th br{display:none}
 .ph table.res th{font-size:12px;padding:6px 4px}
 .ph table.res td{padding:6px 4px;text-align:center}
+/* 6-кезең: бірлескен жұмыс */
+.srow.joint{border-style:dashed;background:rgba(40,30,6,.7)}.srow.joint .s{font-size:1.6rem}
+.joint-res{margin:.8rem auto 0;max-width:60rem;text-align:center;font-size:1.5rem;background:rgba(6,38,29,.85);border:.14rem dashed var(--gold);border-radius:1rem;padding:.6rem 1rem}
+.joint-res .stars{color:var(--gold2);letter-spacing:.15em;font-size:1.8rem}
+.ph .joint-res{font-size:16px;border-radius:12px;padding:10px}.ph .joint-res .stars{font-size:20px}
+.joint-chip{display:inline-block;background:#6b4a0e;border:2px solid var(--gold);border-radius:999px;padding:.2rem .9rem;font-weight:700;color:#fff}
 
 </style>
 </head>
@@ -2821,8 +2827,11 @@ var STAGES = [
   {key:'chrono', title:'Уақыт шежіресі',   sub:'Оқиғаларды ретте',          count:2, points:10, max:20},
   {key:'map',    title:'Картаның құпиясы', sub:'Тарихи орынды тап',         count:2, points:10, max:20},
   {key:'person', title:'Жасырын тұлға',    sub:'Үш белгімен таны',          count:2, points:10, max:20},
-  {key:'case',   title:'Тарихшылар кеңесі',sub:'Тарихи шешім ұсын',         count:1, points:5,  max:10}
+  {key:'case',   title:'Тарихшылар кеңесі',sub:'Тарихи шешім ұсын',         count:1, points:5,  max:10},
+  // 6-кезең: барлық топ бір топ болып бірге жауап береді. Ұпайы топтарға емес, бүкіл сыныпқа жазылады (100 ұпайлық жарыс өзгермейді).
+  {key:'joint',  title:'Бірлік – береке',  sub:'Барлық топ бірге жауап береді', count:4, points:1, max:4, joint:true, kinds:['quiz','chrono','map','person']}
 ];
+var TEAM_STAGES = STAGES.filter(function (s) { return !s.joint; }).length;
 var TEAM_DEFAULTS = [
   {name:'Тұлпар', emblem:'tulpar'}, {name:'Қыран', emblem:'kyran'},
   {name:'Барыс', emblem:'barys'},   {name:'Сұңқар', emblem:'sunkar'}
@@ -2835,7 +2844,7 @@ var CHARACTERS = [
   {key:'akyn',     name:'Айтыскер жігіт',   desc:'Домбырасымен сөз сайысында жеңілмеген ақын'},
   {key:'akynsha',  name:'Ақын қыз',         desc:'Тапқыр да шешен айтыс ақыны'}
 ];
-var DEFAULT_SETTINGS = {className:'6-сынып', topic:'all', level:'all', timers:[45, 75, 45, 90, 180], teamCount:3};
+var DEFAULT_SETTINGS = {className:'6-сынып', topic:'all', level:'all', timers:[45, 75, 45, 90, 180, 90], teamCount:3};
 
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 function makeTeams(n, old) {
@@ -2854,11 +2863,12 @@ function Engine(bank, opts) {
   this.rand = opts.rand || Math.random;
   this.now = opts.now || function () { return Date.now(); };
   var s = Object.assign(clone(DEFAULT_SETTINGS), opts.settings || {});
+  if (s.preset && s.preset.teams && s.preset.teams.length) s.teamCount = s.preset.teams.length;
   this.state = {
     v: 0, title: GAME_TITLE, mode: opts.mode || 'board', demo: !!opts.demo, code: opts.code || null,
     createdAt: this.now(), settings: s, phase: 'setup', players: [], teams: makeTeams(s.teamCount),
     stage: 0, round: 0, turn: 0, task: null, roundTasks: null, used: [], paused: false,
-    lastStage: null, startedAt: null, finishedAt: null, seq: 1
+    lastStage: null, startedAt: null, finishedAt: null, seq: 1, joint: {score: 0, done: 0}, jointRep: -1
   };
 }
 var P = Engine.prototype;
@@ -2876,7 +2886,10 @@ P.addPlayer = function (name) {
   name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
   if (!name) return null;
   var p = {id: this.newId(), name: name, team: -1, online: this.state.mode === 'board'};
-  if (this.state.phase !== 'setup') p.team = this.smallestTeam();
+  if (this.state.phase !== 'setup') {
+    var f = this.presetTeam(name);
+    if (f && f.team < this.state.teams.length) { p.team = f.team; p.captain = f.captain; } else p.team = this.smallestTeam();
+  }
   this.state.players.push(p);
   return p;
 };
@@ -2886,8 +2899,35 @@ P.smallestTeam = function () {
   return best[Math.floor(this.rand() * best.length)];
 };
 
+/* Мұғалім алдын ала берген тізім: есімді салыстыру үшін қалыпқа келтіру */
+function normName(x) {
+  var m = {'і':'и','ә':'а','ғ':'г','қ':'к','ң':'н','ө':'о','ұ':'у','ү':'у','һ':'х','ё':'е','й':'и'};
+  return String(x || '').toLowerCase().replace(/[іәғқңөұүһёй]/g, function (c) { return m[c]; }).replace(/[^a-zа-я0-9]/g, '');
+}
+P.presetTeam = function (name) {
+  var pr = this.state.settings.preset, n = normName(name);
+  if (!pr || !n) return null;
+  for (var i = 0; i < pr.teams.length; i++) {
+    var t = pr.teams[i];
+    for (var j = 0; j < t.players.length; j++) if (normName(t.players[j]) === n) return {team: i, captain: normName(t.captain) === n};
+  }
+  return null;
+};
 P.split = function () {
-  var st = this.state, n = st.teams.length;
+  var st = this.state, n = st.teams.length, self = this;
+  if (st.settings.preset) {
+    if (st.players.length < 1) return 'few';
+    var rest = [];
+    st.players = this.shuffle(st.players);
+    st.players.forEach(function (p) {
+      var f = self.presetTeam(p.name);
+      if (f && f.team < n) { p.team = f.team; p.captain = f.captain; } else { p.team = -1; p.captain = false; rest.push(p); }
+    });
+    rest.forEach(function (p) { p.team = self.smallestTeam(); });
+    st.teams.forEach(function (t) { t.device = null; });
+    st.phase = 'teams';
+    return;
+  }
   if (st.players.length < n) return 'few';
   var order = this.shuffle(st.players);
   var teamOrder = this.shuffle(st.teams.map(function (_, i) { return i; }));
@@ -2940,10 +2980,18 @@ P.prepare = function (t, stageKey) {
   return c;
 };
 
-P.isSharedStage = function () { return STAGES[this.state.stage].key === 'case' || this.state.mode === 'phone'; };
+P.isSharedStage = function () { var g = STAGES[this.state.stage]; return g.key === 'case' || !!g.joint || this.state.mode === 'phone'; };
+P.isJoint = function () { var g = STAGES[this.state.stage]; return !!(g && g.joint); };
+P.timer = function (stage) { var t = this.state.settings.timers || []; return (t[stage] || DEFAULT_SETTINGS.timers[stage] || 60) * 1000; };
 
 P.prepareRound = function () {
   var st = this.state, key = STAGES[st.stage].key, self = this;
+  if (this.isJoint()) {
+    var kinds = STAGES[st.stage].kinds, kind = kinds[st.round % kinds.length], one = this.pickSet(kind, 1)[0];
+    st.roundTasks = {0: one.id, kind: kind};
+    if (st.used.indexOf(one.id) < 0) st.used.push(one.id);
+    return;
+  }
   var n = this.isSharedStage() ? 1 : st.teams.length;
   var set = this.pickSet(key, n);
   st.roundTasks = {};
@@ -2953,7 +3001,7 @@ P.prepareRound = function () {
 P.findTask = function (key, id) { return (this.bank[key] || []).filter(function (t) { return t.id === id; })[0]; };
 
 P.pickRep = function (ti) {
-  var st = this.state, m = this.members(ti);
+  var st = this.state, m = this.members(ti).slice().sort(function (a, b) { return (b.captain ? 1 : 0) - (a.captain ? 1 : 0); });
   if (!m.length) return null;
   st.teams[ti].repIdx++;
   var start = st.teams[ti].repIdx % m.length;
@@ -2963,8 +3011,30 @@ P.pickRep = function (ti) {
   return m[start].id;
 };
 
+/* 6-кезең: жауап беретін оқушы барлық топтан кезекпен (алдымен капитандар) */
+P.pickJointRep = function () {
+  var st = this.state, m = st.players.filter(function (p) { return p.team >= 0; });
+  m = m.filter(function (p) { return p.captain; }).concat(m.filter(function (p) { return !p.captain; }));
+  if (!m.length) return null;
+  st.jointRep = (st.jointRep == null ? -1 : st.jointRep) + 1;
+  var start = st.jointRep % m.length;
+  if (st.mode === 'phone') {
+    for (var k = 0; k < m.length; k++) { var c = m[(start + k) % m.length]; if (c.online) { st.jointRep += k; return c.id; } }
+  }
+  return m[start].id;
+};
+P.openJointTask = function () {
+  var st = this.state, kind = st.roundTasks.kind, raw = this.findTask(kind, st.roundTasks[0]), dur = this.timer(st.stage);
+  st.turn = 0;
+  st.task = {
+    key: st.stage + '-' + st.round + '-0-' + st.seq++, stage: st.stage, stageKey: kind, joint: true, round: st.round, turn: 0,
+    teams: [0], content: {0: this.prepare(raw, kind)}, reps: {0: this.pickJointRep()}, duration: dur, deadline: st.paused ? null : this.now() + dur, remaining: st.paused ? dur : null,
+    status: 'open', answers: {}, results: {}, clues: 1, caseScores: {}, scored: false, presenter: 0
+  };
+};
 P.openTask = function () {
   var st = this.state, stg = STAGES[st.stage], self = this;
+  if (stg.joint) return this.openJointTask();
   var teams = (st.mode === 'board' && stg.key !== 'case') ? [st.turn] : st.teams.map(function (_, i) { return i; });
   var content = {}, reps = {}, shared = null;
   teams.forEach(function (ti) {
@@ -2973,7 +3043,7 @@ P.openTask = function () {
     else content[ti] = self.prepare(raw, stg.key);
     reps[ti] = self.pickRep(ti);
   });
-  var dur = (st.settings.timers[st.stage] || 60) * 1000;
+  var dur = this.timer(st.stage);
   st.task = {
     key: st.stage + '-' + st.round + '-' + st.turn + '-' + st.seq++, stage: st.stage, stageKey: stg.key, round: st.round, turn: st.turn,
     teams: teams, content: content, reps: reps, duration: dur, deadline: st.paused ? null : this.now() + dur, remaining: st.paused ? dur : null,
@@ -2997,6 +3067,14 @@ P.reveal = function () {
   t.status = 'revealed'; t.deadline = null; t.remaining = 0;
   if (t.stageKey === 'case') return; // мұғалім бағалайды
   if (t.scored) return;
+  if (t.joint) {
+    var ja = t.answers[0], jok = !!ja && this.check(t, 0, ja.value);
+    t.results[0] = jok ? 1 : 0;
+    if (!st.joint) st.joint = {score: 0, done: 0};
+    st.joint.score += t.results[0]; st.joint.done++;
+    t.scored = true;
+    return;
+  }
   t.teams.forEach(function (ti) {
     var a = t.answers[ti];
     var ok = !!a && self.check(t, ti, a.value);
@@ -3019,7 +3097,7 @@ P.next = function () {
   if (!t || t.status !== 'revealed') return 'notRevealed';
   if (t.stageKey === 'case' && !t.scored) return 'notScored';
   var stg = STAGES[st.stage];
-  if (st.mode === 'board' && stg.key !== 'case') {
+  if (st.mode === 'board' && stg.key !== 'case' && !stg.joint) {
     st.turn++;
     if (st.turn >= st.teams.length) { st.turn = 0; st.round++; if (st.round >= stg.count) return this.endStage(); this.prepareRound(); }
   } else {
@@ -3043,7 +3121,8 @@ P.record = function () {
     id: 'g' + st.createdAt, date: new Date(st.finishedAt || this.now()).toISOString(), className: st.settings.className,
     topic: st.settings.topic, mode: st.mode,
     teams: st.teams.map(function (t, i) { return {name: t.name, members: self.members(i).map(function (p) { return p.name; }), scores: t.scores.slice(), total: tt.rows[i].total}; }),
-    winners: tt.winners.map(function (i) { return st.teams[i].name; })
+    winners: tt.winners.map(function (i) { return st.teams[i].name; }),
+    joint: st.joint ? st.joint.score + '/' + STAGES[TEAM_STAGES].count : ''
   };
 };
 
@@ -3126,13 +3205,13 @@ P.a_start = function (p, a, teacher) {
   if (st.phase !== 'characters') return 'locked';
   var free = this.shuffle(CHARACTERS.map(function (c) { return c.key; }).filter(function (k) { return !st.teams.some(function (t) { return t.character === k; }); }));
   st.teams.forEach(function (t) { if (!t.character) t.character = free.shift(); t.scores = [0, 0, 0, 0, 0]; t.repIdx = -1; });
-  st.stage = 0; st.round = 0; st.turn = 0; st.used = []; st.task = null; st.lastStage = null;
+  st.stage = 0; st.round = 0; st.turn = 0; st.used = []; st.task = null; st.lastStage = null; st.joint = {score: 0, done: 0}; st.jointRep = -1;
   st.phase = 'map'; st.startedAt = this.now(); st.finishedAt = null; st.paused = false;
 };
 P.a_startStage = function (p, a, teacher) {
   if (!teacher) return 'forbidden';
   var st = this.state;
-  if (st.phase !== 'map' || st.stage > 4) return 'locked';
+  if (st.phase !== 'map' || st.stage >= STAGES.length) return 'locked';
   st.phase = 'play'; st.round = 0; st.turn = 0;
   this.prepareRound(); this.openTask();
 };
@@ -3141,11 +3220,11 @@ P.a_answer = function (p, a, teacher) {
   if (st.phase !== 'play' || !t || t.status !== 'open') return 'closed';
   if (st.paused) return 'paused';
   var ti;
-  if (teacher) ti = Number(p.team);
+  if (teacher) ti = t.joint ? 0 : Number(p.team);
   else {
     var pl = this.player(a.id); if (!pl) return 'forbidden';
-    ti = pl.team;
-    var dev = st.teams[ti] && st.teams[ti].device;
+    ti = t.joint ? 0 : pl.team;
+    var dev = st.teams[pl.team] && st.teams[pl.team].device;
     if (t.reps[ti] !== pl.id && dev !== pl.id) return 'notRep';
   }
   if (t.teams.indexOf(ti) < 0) return 'notYourTurn';
@@ -3199,7 +3278,7 @@ P.a_addTime = function (p, a, teacher) {
 };
 P.a_finish = function (p, a, teacher) {
   if (!teacher) return 'forbidden';
-  var st = this.state; if (st.phase !== 'map' || st.stage < 5) return 'locked';
+  var st = this.state; if (st.phase !== 'map' || st.stage < STAGES.length) return 'locked';
   st.phase = 'final'; st.finishedAt = this.now();
 };
 P.a_restart = function (p, a, teacher) {
@@ -3207,7 +3286,7 @@ P.a_restart = function (p, a, teacher) {
   var st = this.state;
   st.teams.forEach(function (t) { t.scores = [0, 0, 0, 0, 0]; t.character = null; t.repIdx = -1; });
   st.phase = st.players.some(function (p) { return p.team >= 0; }) ? 'teams' : 'setup';
-  st.stage = 0; st.round = 0; st.turn = 0; st.task = null; st.used = []; st.lastStage = null; st.finishedAt = null; st.paused = false;
+  st.stage = 0; st.round = 0; st.turn = 0; st.task = null; st.used = []; st.lastStage = null; st.finishedAt = null; st.paused = false; st.joint = {score: 0, done: 0}; st.jointRep = -1;
   st.createdAt = this.now();
 };
 
@@ -3230,13 +3309,13 @@ function sanitize(state, meId) {
     });
   }
   if (t && t.stageKey === 'case') Object.keys(t.content).forEach(function (k) { delete t.content[k].ideas; delete t.content[k].rubric; });
-  if (t && t.status === 'open') t.answers = Object.keys(t.answers).reduce(function (o, k) { o[k] = {by: t.answers[k].by, at: t.answers[k].at, value: Number(k) === (s.players.filter(function (p) { return p.id === meId; })[0] || {}).team ? t.answers[k].value : null}; return o; }, {});
+  if (t && t.status === 'open') t.answers = Object.keys(t.answers).reduce(function (o, k) { o[k] = {by: t.answers[k].by, at: t.answers[k].at, value: t.joint || Number(k) === (s.players.filter(function (p) { return p.id === meId; })[0] || {}).team ? t.answers[k].value : null}; return o; }, {});
   s.roundTasks = null; s.used = [];
   s.me = meId || null;
   return s;
 }
 
-var API = {Engine: Engine, STAGES: STAGES, TEAM_DEFAULTS: TEAM_DEFAULTS, CHARACTERS: CHARACTERS, DEFAULT_SETTINGS: DEFAULT_SETTINGS, GAME_TITLE: GAME_TITLE, sanitize: sanitize, clone: clone};
+var API = {TEAM_STAGES: TEAM_STAGES, normName: normName, Engine: Engine, STAGES: STAGES, TEAM_DEFAULTS: TEAM_DEFAULTS, CHARACTERS: CHARACTERS, DEFAULT_SETTINGS: DEFAULT_SETTINGS, GAME_TITLE: GAME_TITLE, sanitize: sanitize, clone: clone};
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Game = API;
 })(this);
 
@@ -3316,7 +3395,7 @@ function serverSocket() {
    ТАҚТА: бөлме иесі (бұрынғы server.js-тің браузердегі нұсқасы)
    ===================================================================== */
 var Host = Net.Host = {rooms: {}, brokers: [], conns: {}, onStatus: null, started: false};
-var LSK = 'uly.host';
+var LSK = (root.ULY_NS || 'uly.') + 'host';
 
 Host.start = function () {
   if (Host.started) return; Host.started = true;
@@ -3806,7 +3885,7 @@ function members(st, ti) { return st.players.filter(function (p) { return p.team
 function pname(st, id) { var p = st.players.filter(function (x) { return x.id === id; })[0]; return p ? p.name : '—'; }
 function total(t) { return t.scores.reduce(function (a, b) { return a + b; }, 0); }
 
-var STATIONS = [[23, 76], [28.5, 57], [42, 43], [70, 23], [89.5, 13.5]];
+var STATIONS = [[23, 76], [28.5, 57], [42, 43], [70, 23], [89.5, 13.5], [94, 40]];
 var CAMEL = '<svg viewBox="0 0 120 80"><g fill="#5a3a12" stroke="#f3d886" stroke-width="2"><path d="M10 40c4-10 14-12 18-6 4-12 14-16 20-6 6-12 20-12 26 0 6 2 10 6 10 14h10c2-10 8-18 16-18 4 0 6 4 4 8-6 2-8 8-8 16l-4 6H86l-2 22h-6l-2-20H40l-2 20h-6l-2-20c-8-2-16-4-20-16z"/></g><rect x="40" y="22" width="24" height="10" rx="3" fill="#b3362f" stroke="#f3d886" stroke-width="2"/></svg>';
 
 function caravanMap(st, cur) {
@@ -3815,7 +3894,7 @@ function caravanMap(st, cur) {
     var cls = i < cur ? 'done' : i === cur ? 'cur' : '';
     h += '<div class="station ' + cls + '" style="left:' + p[0] + '%;top:' + p[1] + '%"><div class="dot">' + (i < cur ? '✓' : i + 1) + '</div><div class="lbl">' + esc(G.STAGES[i].title) + '</div></div>';
   });
-  var at = STATIONS[Math.max(0, Math.min(4, cur <= 0 ? 0 : cur - 1))];
+  var at = STATIONS[Math.max(0, Math.min(STATIONS.length - 1, cur <= 0 ? 0 : cur - 1))];
   if (cur <= 0) at = [12, 82];
   h += '<div class="camel" id="camel" style="left:' + at[0] + '%;top:' + at[1] + '%">' + CAMEL + '</div>';
   return h + '</div>';
@@ -3823,9 +3902,21 @@ function caravanMap(st, cur) {
 function scoreList(st, lastStage) {
   var order = st.teams.map(function (t, i) { return i; }).sort(function (a, b) { return total(st.teams[b]) - total(st.teams[a]); });
   return order.map(function (i) {
-    var t = st.teams[i], plus = lastStage != null ? t.scores[lastStage] : null;
+    var t = st.teams[i], plus = lastStage != null && lastStage < G.TEAM_STAGES ? t.scores[lastStage] : null;
     return '<div class="srow"><img src="' + emb(st, i) + '" alt=""><div class="n">' + esc(t.name) + (plus != null ? '<div class="plus">' + (lastStage + 1) + '-кезең: +' + plus + '</div>' : '') + '</div><div class="s">' + total(t) + '</div></div>';
-  }).join('');
+  }).join('') + jointLine(st);
+}
+function jointLine(st) {
+  if (!st.joint || (!st.joint.done && st.stage <= G.TEAM_STAGES)) return '';
+  var n = G.STAGES[G.TEAM_STAGES].count, s = st.joint.score, stars = '';
+  for (var i = 0; i < n; i++) stars += i < s ? '★' : '☆';
+  return '<div class="srow joint"><div class="n">🤝 Бүкіл сынып бірге<div class="plus">' + G.STAGES[G.TEAM_STAGES].title + '</div></div><div class="s" style="white-space:nowrap">' + stars + '</div></div>';
+}
+function jointBlock(st) {
+  if (!st.joint || !st.joint.done) return '';
+  var n = G.STAGES[G.TEAM_STAGES].count, s = st.joint.score, stars = '';
+  for (var i = 0; i < n; i++) stars += i < s ? '★' : '☆';
+  return '<div class="joint-res">🤝 <b>6-кезең «' + esc(G.STAGES[G.TEAM_STAGES].title) + '»:</b> барлық топ бірге: ' + n + ' тапсырмадан <b>' + s + '</b> дұрыс жауап <span class="stars">' + stars + '</span></div>';
 }
 var SIL = '<svg viewBox="0 0 200 220"><defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#132d26"/><stop offset="1" stop-color="#050f0c"/></linearGradient></defs><path d="M100 18c-26 0-44 20-44 48 0 20 9 36 22 44-30 8-58 30-64 74-1 8 4 16 12 16h148c8 0 13-8 12-16-6-44-34-66-64-74 13-8 22-24 22-44 0-28-18-48-44-48z" fill="url(#sg)" stroke="#d9b25a" stroke-width="3" opacity=".95"/></svg>';
 var ROLE = {scholar:'Ғалым', ruler:'Билеуші', warrior:'Қолбасшы', poet:'Ақын, ойшыл'};
@@ -3842,6 +3933,7 @@ function resultLine(t, ti, st, text) {
   var r = t.results[ti], a = t.answers[ti];
   var badge = r > 0 ? '<span class="result-badge ok">+' + r + ' ұпай</span>' : '<span class="result-badge no">' + (a ? 'Қате · 0' : 'Жауап жоқ · 0') + '</span>';
   if (t.teams.length > 1) badge = '';
+  if (t.joint) badge = r > 0 ? '<span class="result-badge ok">✔ Бірге дұрыс таптыңдар! ★</span>' : '<span class="result-badge no">' + (a ? 'Қате' : 'Жауап жоқ') + '</span>';
   return '<div class="explain">' + badge + '<div>' + text + '</div></div>';
 }
 
@@ -3856,7 +3948,7 @@ function taskView(st, ti, ctx) {
       if (rev) h += resultLine(t, ti, st, '<b>Дұрыс жауап: ' + L[c.answer] + ') ' + esc(c.options[c.answer]) + '.</b> ' + esc(c.explain || ''));
       break;
     case 'chrono':
-      h += '<div class="qtext sm">Оқиғаларды ертеден кешке қарай орналастыр</div>';
+      h += '<div class="qtext sm">Оқиғаларды рет-ретімен орналастыр</div>';
       if (rev) {
         var byId = {}; c.events.forEach(function (e) { byId[e.id] = e; });
         if (aval && ctx.showAnswerCards !== false) {
@@ -3906,12 +3998,12 @@ function taskView(st, ti, ctx) {
 
 function resultsTable(st) {
   var tt = winners(st);
-  var h = '<table class="res"><tr><th>Топ</th>' + G.STAGES.map(function (s, i) { return '<th>' + (i + 1) + '-кезең<br><small>' + esc(s.title) + '</small></th>'; }).join('') + '<th>Барлығы</th></tr>';
+  var h = '<table class="res"><tr><th>Топ</th>' + G.STAGES.slice(0, G.TEAM_STAGES).map(function (s, i) { return '<th>' + (i + 1) + '-кезең<br><small>' + esc(s.title) + '</small></th>'; }).join('') + '<th>Барлығы</th></tr>';
   st.teams.map(function (t, i) { return i; }).sort(function (a, b) { return total(st.teams[b]) - total(st.teams[a]); }).forEach(function (i) {
     var t = st.teams[i];
     h += '<tr class="' + (tt.indexOf(i) >= 0 ? 'win' : '') + '"><td class="tn"><img src="' + emb(st, i) + '" alt="">' + esc(t.name) + '</td>' + t.scores.map(function (s) { return '<td>' + s + '</td>'; }).join('') + '<td class="tot">' + total(t) + '</td></tr>';
   });
-  return h + '</table>';
+  return h + '</table>' + jointBlock(st);
 }
 function winners(st) {
   var max = Math.max.apply(null, st.teams.map(total));
@@ -3925,7 +4017,7 @@ function winnerBlock(st) {
 }
 
 root.UI = {esc: esc, emb: emb, charImg: charImg, charName: charName, members: members, pname: pname, total: total, caravanMap: caravanMap, STATIONS: STATIONS,
-  scoreList: scoreList, taskView: taskView, resultsTable: resultsTable, winners: winners, winnerBlock: winnerBlock, L: L};
+  scoreList: scoreList, jointBlock: jointBlock, taskView: taskView, resultsTable: resultsTable, winners: winners, winnerBlock: winnerBlock, L: L};
 })(this);
 
 </script>
@@ -3936,13 +4028,16 @@ if (!window.ULY_PHONE) {
 'use strict';
 var G = window.Game, UI = window.UI, S = window.Sound, esc = UI.esc, STAGES = G.STAGES;
 var TITLE = G.GAME_TITLE;
+var NS = window.ULY_NS || 'uly.';
 var LS = {
-  get: function (k, d) { try { var v = localStorage.getItem('uly.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set: function (k, v) { try { localStorage.setItem('uly.' + k, JSON.stringify(v)); } catch (e) { toast('Браузер жадына сақтау мүмкін болмады'); } },
-  del: function (k) { localStorage.removeItem('uly.' + k); }
+  get: function (k, d) { try { var v = localStorage.getItem(NS + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set: function (k, v) { try { localStorage.setItem(NS + k, JSON.stringify(v)); } catch (e) { toast('Браузер жадына сақтау мүмкін болмады'); } },
+  del: function (k) { localStorage.removeItem(NS + k); }
 };
 var bank = LS.get('bank3', null) || G.clone(window.DEFAULT_BANK);
 var settings = Object.assign(G.clone(G.DEFAULT_SETTINGS), LS.get('settings', {}));
+settings.timers = G.DEFAULT_SETTINGS.timers.map(function (d, i) { return (settings.timers && settings.timers[i]) || d; });
+if (window.ULY_PRESET) { settings.preset = window.ULY_PRESET; settings.teamCount = window.ULY_PRESET.teams.length; if (window.ULY_PRESET.className && !LS.get('settings', null)) settings.className = window.ULY_PRESET.className; }
 var author = LS.get('author', {name: '', school: ''});
 var serverOK = false, serverInfo = null;
 var view = 'home', modal = null, panel = null, ctl = null;
@@ -4059,6 +4154,7 @@ function homeHTML() {
   return '<div class="screen home">' + OLDMAP + '<div class="corner">' + soundBtn() + '</div>' +
     '<h1 class="title">' + TITLE + '</h1><div class="orn-band"></div>' +
     '<div class="subtitle">Қазақстан тарихы • 6-сынып</div>' +
+    (window.ULY_PRESET ? '<div class="subtitle" style="font-size:1.2rem;opacity:.9">Сынып нұсқасы: ' + window.ULY_PRESET.teams.length + ' топ алдын ала құрылған</div>' : '') +
     '<div class="invite">Тобыңмен бірге бес тарихи бекеттен өтіп, Ұлы даланың өткенін таны!</div>' +
     '<button class="btn gold big" data-a="toMode">⚑ Топқа бөліну</button>' +
     '<div class="home-actions"><button class="btn" data-a="rules">📜 Ойын ережесі</button><button class="btn" data-a="panel">🔐 Мұғалім панелі</button><button class="btn" data-a="author">✒ Жоба авторы</button>' +
@@ -4131,10 +4227,10 @@ function setupHTML(st) {
 function teamsHTML(st) {
   var h = topbar(st, 'Топ құрамы') + '<div class="main"><div class="teams-grid" style="grid-template-columns:repeat(' + st.teams.length + ',1fr)">';
   st.teams.forEach(function (t, i) {
-    var m = UI.members(st, i);
+    var m = UI.members(st, i).slice().sort(function (a, b) { return (b.captain ? 1 : 0) - (a.captain ? 1 : 0); });
     h += '<div class="tcard"><div class="row" style="flex-wrap:nowrap"><img class="emb" src="' + UI.emb(st, i) + '" alt=""><input class="tname" id="tn' + i + '" data-rename="' + i + '" value="' + esc(t.name) + '" maxlength="24"></div>' +
       '<div class="muted" style="font-size:1.1rem">' + m.length + ' оқушы</div><div class="chips">' + m.map(function (p) {
-        return '<span class="chip ' + (st.mode === 'phone' && !p.online ? 'off' : '') + (t.device === p.id ? ' dev' : '') + '" data-a="pickPlayer" data-id="' + p.id + '">' + (t.device === p.id ? '📱 ' : '') + esc(p.name) + '</span>'; }).join('') + '</div></div>';
+        return '<span class="chip ' + (st.mode === 'phone' && !p.online ? 'off' : '') + (t.device === p.id ? ' dev' : '') + '" data-a="pickPlayer" data-id="' + p.id + '">' + (t.device === p.id ? '📱 ' : '') + esc(p.name) + (p.captain ? ' <b style="color:#8a4b00">★ капитан</b>' : '') + '</span>'; }).join('') + '</div></div>';
   });
   h += '</div></div><div class="ctrl"><span class="muted" style="font-size:1.1rem">Оқушыны басып, басқа топқа ауыстыруға болады.' + (st.mode === 'phone' ? ' Әр телефонда «Сенің тобың — …» хабарламасы шықты.' : '') + '</span>' +
     '<button class="btn" data-a="split">🎲 Қайта араластыру</button><button class="btn gold" data-a="confirmTeams">✔ Құрамды бекіту</button></div>';
@@ -4152,7 +4248,7 @@ function charsHTML(st) {
   return h;
 }
 function mapHTML(st) {
-  var done = st.stage >= 5;
+  var done = st.stage >= STAGES.length;
   var head = st.lastStage == null ? 'Керуен жолға шығады! Бірінші бекет – «' + STAGES[0].title + '»' : (st.lastStage + 1) + '-кезең аяқталды · Керуен ' + (done ? 'мәреге жетті!' : 'келесі бекетке жылжыды');
   var btn = done ? '<button class="btn gold big" data-a="finish">🏆 Қорытындыны көру</button>' :
     '<button class="btn gold big" data-a="startStage" style="font-size:1.5rem;padding:.9rem 1.4rem">▶ ' + (st.stage + 1) + '-кезеңді бастау<br><small>«' + esc(STAGES[st.stage].title) + '» — ' + esc(STAGES[st.stage].sub) + '</small></button>';
@@ -4164,7 +4260,8 @@ function playHTML(st) {
   var t = st.task, stg = STAGES[st.stage], h, isCase = t.stageKey === 'case';
   var single = st.mode === 'board' && !isCase;
   var mid;
-  if (single) mid = 'Кезек: ' + teamTag(st, t.turn) + ' · Өкіл: <b>' + esc(UI.pname(st, t.reps[t.turn])) + '</b>';
+  if (t.joint) mid = '<span class="joint-chip">🤝 Барлық топ бірге</span> · Жауап беретін: <b>' + esc(UI.pname(st, t.reps[0])) + '</b> · ' + (t.round + 1) + '/' + stg.count;
+  else if (single) mid = 'Кезек: ' + teamTag(st, t.turn) + ' · Өкіл: <b>' + esc(UI.pname(st, t.reps[t.turn])) + '</b>';
   else if (isCase && st.mode === 'board') { var pr = t.presenter; mid = (t.status === 'open' ? 'Талқылау · ' : 'Қорғайтын топ: ') + teamTag(st, pr) + ' · Өкіл: <b>' + esc(UI.pname(st, t.reps[pr])) + '</b>'; }
   else mid = 'Барлық топқа бір тапсырма · ' + (t.round + 1) + '/' + stg.count;
   h = topbar(st, mid) + '<div class="main' + (t.stageKey === 'quiz' ? ' center' : '') + '">';
@@ -4181,6 +4278,11 @@ function playHTML(st) {
 }
 function statusRow(st) {
   var t = st.task;
+  if (t.joint) {
+    var ja = t.answers[0];
+    if (t.status === 'revealed') return '<div class="status-row"><div class="st ' + (t.results[0] > 0 ? 'done' : '') + '">🤝 Барлық топ: ' + (t.results[0] > 0 ? '✔ дұрыс ★' : (ja ? '✘ қате' : '— жауап жоқ')) + '</div></div>';
+    return '<div class="status-row"><div class="st ' + (ja ? 'done' : 'think') + '">🤝 ' + (ja ? 'Ортақ жауап жіберілді' : 'Барлық топ бірге ақылдасып жатыр') + ' <small>· жауап беретін: ' + esc(UI.pname(st, t.reps[0])) + '</small></div></div>';
+  }
   return '<div class="status-row">' + t.teams.map(function (ti) {
     var a = t.answers[ti], name = esc(st.teams[ti].name), rep = esc(UI.pname(st, t.reps[ti]));
     if (t.status === 'revealed' && t.stageKey !== 'case') {
@@ -4219,7 +4321,7 @@ function ctrlHTML(st) {
       if (st.mode === 'board') h += '<button class="btn" data-a="nextPresenter">➜ Келесі топ қорғайды</button>';
       h += '<button class="btn gold" data-a="confirmCase">✔ Ұпайды бекіту</button>';
     } else {
-      var last = single ? (t.turn === st.teams.length - 1 && t.round === stg.count - 1) : (t.round === stg.count - 1);
+      var last = (single && !t.joint) ? (t.turn === st.teams.length - 1 && t.round === stg.count - 1) : (t.round === stg.count - 1);
       h += '<button class="btn gold big" style="font-size:1.5rem;padding:.7rem 2.4rem" data-a="next">' + (last ? '🏁 Кезеңді аяқтау' : 'Келесі тапсырма ➜') + '</button>';
     }
   }
@@ -4275,7 +4377,7 @@ function liveTab() {
   return '<p style="font-size:1.3rem">Режим: <b>' + (st.mode === 'phone' ? 'Телефонмен қосылу' + (st.code ? ' (бөлме ' + esc(st.code) + ')' : '') : 'Тақтада ойнау') + '</b> · Кезең: <b>' + ph + '</b>' + (st.paused ? ' · <b style="color:#ff9a8a">Тоқтатылған</b>' : '') + '</p>' +
     '<div class="row"><button class="btn" data-a="pause"' + (st.paused ? ' disabled' : '') + '>⏸ Уақытша тоқтату</button><button class="btn" data-a="resume"' + (st.paused ? '' : ' disabled') + '>▶ Жалғастыру</button>' +
     '<button class="btn" data-a="reveal"' + (t && t.status === 'open' ? '' : ' disabled') + '>👁 Жауапты ашу</button><button class="btn gold" data-a="next"' + (t && t.status === 'revealed' ? '' : ' disabled') + '>Келесі тапсырманы ашу ➜</button>' +
-    '<button class="btn" data-a="startStage"' + (st.phase === 'map' && st.stage < 5 ? '' : ' disabled') + '>▶ Келесі кезеңді бастау</button></div>' +
+    '<button class="btn" data-a="startStage"' + (st.phase === 'map' && st.stage < STAGES.length ? '' : ' disabled') + '>▶ Келесі кезеңді бастау</button></div>' +
     '<p class="muted" style="margin-top:1rem">Пернетақта: A/B/C/D немесе 1–4 – жауап таңдау, Enter – бекіту, P – тоқтату/жалғастыру, N – келесі.</p>';
 }
 function settingsTab() {
@@ -4336,7 +4438,7 @@ function historyTab() {
   return '<div class="row"><label class="field" style="margin:0">Күні<input type="date" id="hDate" value="' + ui.histFilter.date + '"></label><label class="field" style="margin:0">Сынып<select id="hCls"><option value="">Барлығы</option>' + cls.map(function (c) { return '<option' + (ui.histFilter.cls === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label>' +
     '<button class="btn sm gold" data-a="csvHist">⬇ CSV жүктеу</button><button class="btn sm red" data-a="clearHist">Тарихты тазалау</button></div>' +
     (list.length ? '<table style="margin-top:.8rem"><tr><th>Күні</th><th>Сынып</th><th>Тәсіл</th><th>Топтар мен ұпайлар</th><th>Жеңімпаз</th></tr>' + list.map(function (r) {
-      return '<tr><td>' + fmtDate(r.date) + '</td><td>' + esc(r.className) + '</td><td>' + (r.mode === 'phone' ? 'Телефон' : 'Тақта') + '</td><td>' + r.teams.map(function (t) { return '<b>' + esc(t.name) + '</b>: ' + t.total + ' <span class="muted">(' + t.scores.join('+') + ')</span>'; }).join('<br>') + '</td><td>' + esc(r.winners.join(', ')) + '</td></tr>'; }).join('') + '</table>'
+      return '<tr><td>' + fmtDate(r.date) + '</td><td>' + esc(r.className) + '</td><td>' + (r.mode === 'phone' ? 'Телефон' : 'Тақта') + '</td><td>' + r.teams.map(function (t) { return '<b>' + esc(t.name) + '</b>: ' + t.total + ' <span class="muted">(' + t.scores.join('+') + ')</span>'; }).join('<br>') + (r.joint ? '<br><span class="muted">🤝 Бірге: ' + esc(r.joint) + '</span>' : '') + '</td><td>' + esc(r.winners.join(', ')) + '</td></tr>'; }).join('') + '</table>'
       : '<p class="muted" style="margin-top:1rem">Аяқталған ойындар әзірге жоқ.</p>');
 }
 function securityTab() {
@@ -4362,8 +4464,8 @@ function download(name, text, type) {
 }
 function csv(records) {
   var q = function (v) { v = String(v == null ? '' : v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  var rows = [['Күні', 'Сынып', 'Тәсіл', 'Топ', 'Мүшелері', '1-кезең', '2-кезең', '3-кезең', '4-кезең', '5-кезең', 'Барлығы', 'Жеңімпаз']];
-  records.forEach(function (r) { r.teams.forEach(function (t) { rows.push([fmtDate(r.date), r.className, r.mode === 'phone' ? 'Телефон' : 'Тақта', t.name, t.members.join(', ')].concat(t.scores).concat([t.total, r.winners.indexOf(t.name) >= 0 ? 'иә' : ''])); }); });
+  var rows = [['Күні', 'Сынып', 'Тәсіл', 'Топ', 'Мүшелері', '1-кезең', '2-кезең', '3-кезең', '4-кезең', '5-кезең', 'Барлығы', 'Жеңімпаз', '6-кезең (бүкіл сынып бірге)']];
+  records.forEach(function (r) { r.teams.forEach(function (t) { rows.push([fmtDate(r.date), r.className, r.mode === 'phone' ? 'Телефон' : 'Тақта', t.name, t.members.join(', ')].concat(t.scores).concat([t.total, r.winners.indexOf(t.name) >= 0 ? 'иә' : '', r.joint || ''])); }); });
   return '﻿' + rows.map(function (r) { return r.map(q).join(';'); }).join('\r\n');
 }
 function pickFile(accept, cb) {
@@ -4387,7 +4489,13 @@ function saveBank() { LS.set('bank3', bank); }
 function startGame(mode) {
   if (ctl) ctl.close();
   ui.sel = {}; ui.active = 0; prev = {};
-  if (mode === 'board') { LS.del('game'); ctl = new LocalCtl({}); }
+  if (mode === 'board') {
+    LS.del('game'); ctl = new LocalCtl({});
+    if (settings.preset) {   // алдын ала берілген сынып тізімі – аралас ретпен
+      var names = []; settings.preset.teams.forEach(function (t) { names = names.concat(t.players); });
+      ctl.engine.act('addPlayers', {names: ctl.engine.shuffle(names)}, {role: 'teacher'});
+    }
+  }
   else { LS.del('remote'); ctl = new RemoteCtl(); }
   view = 'game';
   if (ctl.kind === 'local') changed(); else render();
@@ -4396,7 +4504,7 @@ var demoTimer = null;
 function startDemo() {
   stopDemo(); if (ctl) ctl.close();
   panel = null; modal = null; ui.sel = {}; ui.active = 0; prev = {};
-  ctl = new LocalCtl({demo: true, settings: Object.assign({}, settings, {timers: [12, 15, 12, 18, 15], teamCount: 3})});
+  ctl = new LocalCtl({demo: true, settings: Object.assign({}, settings, {timers: [12, 15, 12, 18, 15, 15], teamCount: 3})});
   ctl.act('addPlayers', {names: ['Айгерім', 'Нұрлан', 'Дана', 'Ерлан', 'Мадина', 'Әлихан', 'Аружан', 'Санжар', 'Томирис', 'Бекзат', 'Жансая', 'Ерасыл']});
   view = 'game'; render();
   var wait = 0;
@@ -4412,7 +4520,7 @@ function startDemo() {
         var free = st.teams.map(function (t, i) { return i; }).filter(function (i) { return !st.teams[i].character; });
         if (free.length) { ui.active = free[0]; ctl.act('chooseCharacter', {team: free[0], key: G.CHARACTERS[free[0] * 2 % 6].key}); } else ctl.act('start');
         wait = 1; break;
-      case 'map': if (st.stage >= 5) ctl.act('finish'); else ctl.act('startStage'); wait = 2; break;
+      case 'map': if (st.stage >= STAGES.length) ctl.act('finish'); else ctl.act('startStage'); wait = 2; break;
       case 'play':
         if (t.status === 'open') {
           if (t.stageKey === 'person' && t.clues < 3) { ctl.act('nextClue'); wait = 1; break; }
@@ -4669,12 +4777,12 @@ if (window.ULY_PHONE) {
 var G = window.Game, UI = window.UI, S = window.Sound, esc = UI.esc, STAGES = G.STAGES, TITLE = G.GAME_TITLE;
 var app = document.getElementById('app');
 var params = new URLSearchParams(location.search);
-var saved = {}; try { saved = JSON.parse(localStorage.getItem('uly.player') || '{}'); } catch (e) {}
+var saved = {}; try { saved = JSON.parse(localStorage.getItem((window.ULY_NS || 'uly.') + 'player') || '{}'); } catch (e) {}
 var me = {code: params.get('c') || saved.code || '', pid: null, token: null, name: saved.name || ''};
 if (saved.code && (!params.get('c') || params.get('c') === saved.code)) { me.pid = saved.pid; me.token = saved.token; me.code = saved.code; }
 var ws = null, st = null, offset = 0, connected = false, joining = false, err = '', sel = {}, zoom = 1, drafts = {}, prev = {};
 
-function store() { localStorage.setItem('uly.player', JSON.stringify({code: me.code, pid: me.pid, token: me.token, name: me.name})); }
+function store() { localStorage.setItem((window.ULY_NS || 'uly.') + 'player', JSON.stringify({code: me.code, pid: me.pid, token: me.token, name: me.name})); }
 function connect() {
   ws = Net.socket('phone');
   ws.onopen = function () { connected = true; if (me.pid) ws.send(JSON.stringify({t: 'rejoin', code: me.code, pid: me.pid, token: me.token})); render(); };
@@ -4699,6 +4807,7 @@ function flash(t) { var d = document.createElement('div'); d.className = 'toast'
 function onState() {
   var t = st.task, myT = myTeam();
   if (t && t.key !== prev.key && t.status === 'open') { S.open(); vib(120); }
+  if (t && t.joint) myT = 0;
   if (t && t.key === prev.key && t.status === 'revealed' && prev.status === 'open' && myT >= 0 && t.results[myT] != null && t.stageKey !== 'case') { t.results[myT] > 0 ? S.ok() : S.bad(); }
   if (st.phase === 'final' && prev.phase !== 'final') S.fanfare();
   if (st.phase === 'teams' && prev.phase === 'setup') vib([80, 60, 80]);
@@ -4736,7 +4845,8 @@ function joinHTML() {
 }
 function teamCard(ti) {
   return '<div class="card myteam"><div class="muted">Сенің тобың —</div><img src="' + UI.emb(st, ti) + '" alt=""><div class="t">Сенің тобың — ' + esc(st.teams[ti].name) + '</div>' +
-    '<div class="chips" style="justify-content:center;margin-top:10px">' + UI.members(st, ti).map(function (p) { return '<span class="chip">' + esc(p.name) + '</span>'; }).join('') + '</div></div>';
+    ((myself() || {}).captain ? '<div style="color:#f3d27a;font-weight:700;margin-top:6px">★ Сен – топ капитанысың!</div>' : '') +
+    '<div class="chips" style="justify-content:center;margin-top:10px">' + UI.members(st, ti).map(function (p) { return '<span class="chip">' + esc(p.name) + (p.captain ? ' ★' : '') + '</span>'; }).join('') + '</div></div>';
 }
 function body() {
   var ti = myTeam(), t = st.task;
@@ -4749,7 +4859,7 @@ function body() {
         return '<div class="hero ' + (who >= 0 ? 'taken' : '') + '" data-a="hero" data-k="' + c.key + '">' + (who >= 0 ? '<div class="badge"><img src="' + UI.emb(st, who) + '" alt="">' + esc(st.teams[who].name) + '</div>' : '') +
           '<img src="' + UI.charImg(c.key) + '" alt=""><div class="hn"><b>' + esc(c.name) + '</b><span>' + esc(c.desc) + '</span></div></div>'; }).join('') + '</div>';
     case 'map':
-      var done = st.stage >= 5;
+      var done = st.stage >= STAGES.length;
       return '<div class="card myteam"><img src="' + UI.emb(st, ti) + '" alt="" style="width:90px;height:90px"><h2>' + (st.lastStage == null ? 'Керуен жолға шығады!' : (st.lastStage + 1) + '-кезең аяқталды') + '</h2>' +
         (done ? '<p>Керуен мәреге жетті! Қорытындыны тақтадан көр.</p>' : '<p>Келесі бекет: <b>' + (st.stage + 1) + '. ' + esc(STAGES[st.stage].title) + '</b></p>') + '</div><div class="card">' + UI.scoreList(st, st.lastStage) + '</div>';
     case 'play': return playHTML();
@@ -4758,11 +4868,13 @@ function body() {
   }
   return '';
 }
-function canSend() { var t = st.task, ti = myTeam(); return t && t.teams.indexOf(ti) >= 0 && (t.reps[ti] === me.pid || st.teams[ti].device === me.pid); }
+function slot(t) { return t && t.joint ? 0 : myTeam(); }
+function canSend() { var t = st.task, ti = myTeam(), s = slot(t); return t && ti >= 0 && t.teams.indexOf(s) >= 0 && (t.reps[s] === me.pid || st.teams[ti].device === me.pid); }
 function playHTML() {
   var t = st.task, ti = myTeam(), stg = STAGES[st.stage];
   if (ti < 0) return '<div class="waitnote">Мұғалім сені топқа қосуы керек</div>';
   var h = '<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="stage-chip">' + (st.stage + 1) + '-кезең · ' + esc(stg.title) + '</span><span class="muted">' + (t.round + 1) + '/' + stg.count + '</span></div>';
+  if (t.joint) { h += '<div class="waitnote" style="margin:0 0 8px"><span class="joint-chip">🤝 Барлық топ бірге</span></div>'; ti = 0; }
   if (t.teams.indexOf(ti) < 0) return h + '<div class="waitnote">Қазір басқа топтың кезегі. Тақтаға қара!</div>';
   var mine = canSend(), ans = t.answers[ti], k = t.key, rev = t.status === 'revealed';
   var repName = UI.pname(st, t.reps[ti]);
@@ -4778,15 +4890,17 @@ function playHTML() {
   var cur = rev || ans ? null : sel[k];
   h += UI.taskView(st, ti, {phone: true, sel: cur, interactive: mine && !ans && !rev && !st.paused});
   if (rev) {
-    if (t.stageKey !== 'case') { var r = t.results[ti]; h += '<div class="waitnote" style="font-size:20px">' + (r > 0 ? '🎉 Дұрыс! +' + r + ' ұпай' : ans ? 'Өкінішке қарай, қате. 0 ұпай' : 'Жауап уақытында жіберілмеді. 0 ұпай') + '</div>'; }
+    if (t.joint) { h += '<div class="waitnote" style="font-size:20px">' + (t.results[0] > 0 ? '🎉 Дұрыс! Бүкіл сынып бірге таптыңдар ★' : ans ? 'Өкінішке қарай, қате' : 'Жауап уақытында жіберілмеді') + '</div>'; }
+    else if (t.stageKey !== 'case') { var r = t.results[ti]; h += '<div class="waitnote" style="font-size:20px">' + (r > 0 ? '🎉 Дұрыс! +' + r + ' ұпай' : ans ? 'Өкінішке қарай, қате. 0 ұпай' : 'Жауап уақытында жіберілмеді. 0 ұпай') + '</div>'; }
     h += '<div class="waitnote">Келесі тапсырманы мұғалім ашады</div>';
-  } else if (ans) h += '<div class="waitnote">✔ Топ жауабы қабылданды (' + esc(ans.by) + '). Басқа топтарды күтеміз…</div>';
-  else if (mine) h += sendBar(ready(t, ti));
+  } else if (ans) h += '<div class="waitnote">' + (t.joint ? '✔ Ортақ жауап қабылданды (' + esc(ans.by) + ')' : '✔ Топ жауабы қабылданды (' + esc(ans.by) + '). Басқа топтарды күтеміз…') + '</div>';
+  else if (mine) h += sendBar(ready(t, ti), t.joint);
+  else if (t.joint) h += '<div class="waitnote">Барлық топ бірге ақылдасыңдар! Ортақ жауапты <b>' + esc(repName) + '</b> жібереді.</div>';
   else h += '<div class="waitnote">Бұл жолы топ атынан <b>' + esc(repName) + '</b> жібереді. Ақылдасып, көмектес!</div>';
   return h;
 }
 function ready(t, ti) { var v = sel[t.key]; if (t.stageKey === 'chrono') return v && v.length === t.content[ti].events.length; return v != null; }
-function sendBar(ok) { return '<div class="sendbar"><button class="btn gold" data-a="send"' + (ok && !st.paused ? '' : ' disabled') + '>📨 Топ жауабын жіберу</button></div>'; }
+function sendBar(ok, joint) { return '<div class="sendbar"><button class="btn gold" data-a="send"' + (ok && !st.paused ? '' : ' disabled') + '>📨 ' + (joint ? 'Ортақ жауапты жіберу' : 'Топ жауабын жіберу') + '</button></div>'; }
 
 app.addEventListener('click', function (e) {
   var el = e.target.closest('[data-a],[data-opt],[data-pt],[data-ev],[data-zoom]');
@@ -4801,7 +4915,7 @@ app.addEventListener('click', function (e) {
   }
   if (el.dataset.a === 'hero') { act('chooseCharacter', {team: myTeam(), key: el.dataset.k}); S.click(); return; }
   if (el.dataset.zoom) { var mb = document.getElementById('mapbox'); zoom = Math.max(1, Math.min(3, zoom + Number(el.dataset.zoom) * 0.5)); var svg = mb.querySelector('svg'); svg.style.width = (zoom * 100) + '%'; return; }
-  if (!t || t.status !== 'open' || !canSend() || t.answers[myTeam()]) return;
+  if (!t || t.status !== 'open' || !canSend() || t.answers[slot(t)]) return;
   if (el.dataset.opt != null) { sel[t.key] = Number(el.dataset.opt); S.click(); render(); }
   else if (el.dataset.pt) { var mbx = document.getElementById('mapbox'); mapScroll = mbx ? [mbx.scrollLeft, mbx.scrollTop] : null; sel[t.key] = el.dataset.pt; S.click(); render(); }
   else if (el.dataset.ev) { var seq = (sel[t.key] || []).slice(), i = seq.indexOf(el.dataset.ev); if (i >= 0) seq.splice(i, 1); else seq.push(el.dataset.ev); sel[t.key] = seq; S.click(); render(); }
