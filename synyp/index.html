@@ -347,6 +347,9 @@ body.phone{background:linear-gradient(#0f5257,#0b3d2e 40%,#06261d);min-height:10
 .joint-res .stars{color:var(--gold2);letter-spacing:.15em;font-size:1.8rem}
 .ph .joint-res{font-size:16px;border-radius:12px;padding:10px}.ph .joint-res .stars{font-size:20px}
 .joint-chip{display:inline-block;background:#6b4a0e;border:2px solid var(--gold);border-radius:999px;padding:.2rem .9rem;font-weight:700;color:#fff}
+.station.pick{cursor:pointer}.station.pick:hover .dot{transform:scale(1.15);box-shadow:0 0 0 .3rem rgba(255,230,150,.7),0 .3rem .8rem rgba(0,0,0,.6)}
+.station.pick:hover .lbl{background:#6b4a0e;color:#fff}
+.station.done{opacity:.85}
 
 </style>
 </head>
@@ -2884,7 +2887,7 @@ function Engine(bank, opts) {
     v: 0, title: GAME_TITLE, mode: opts.mode || 'board', demo: !!opts.demo, code: opts.code || null,
     createdAt: this.now(), settings: s, phase: 'setup', players: [], teams: makeTeams(s.teamCount),
     stage: 0, round: 0, turn: 0, task: null, roundTasks: null, used: [], paused: false,
-    lastStage: null, startedAt: null, finishedAt: null, seq: 1, joint: {score: 0, done: 0}, jointRep: -1
+    lastStage: null, startedAt: null, finishedAt: null, seq: 1, joint: {score: 0, done: 0}, jointRep: -1, done: []
   };
 }
 var P = Engine.prototype;
@@ -3100,10 +3103,14 @@ P.reveal = function () {
   t.scored = true;
 };
 
+/* Кезеңдер кез келген ретпен өтеді: аяқталғандары st.done тізімінде, st.stage – келесі ұсынылатын кезең */
+P.doneList = function () { var st = this.state; if (!Array.isArray(st.done)) st.done = []; return st.done; };
+P.nextOpenStage = function () { var d = this.doneList(); for (var i = 0; i < STAGES.length; i++) if (d.indexOf(i) < 0) return i; return STAGES.length; };
 P.endStage = function () {
-  var st = this.state;
+  var st = this.state, d = this.doneList();
   st.lastStage = st.stage;
-  st.stage++;
+  if (d.indexOf(st.stage) < 0) d.push(st.stage);
+  st.stage = this.nextOpenStage();
   st.task = null; st.roundTasks = null; st.round = 0; st.turn = 0;
   st.phase = 'map';
 };
@@ -3221,13 +3228,20 @@ P.a_start = function (p, a, teacher) {
   if (st.phase !== 'characters') return 'locked';
   var free = this.shuffle(CHARACTERS.map(function (c) { return c.key; }).filter(function (k) { return !st.teams.some(function (t) { return t.character === k; }); }));
   st.teams.forEach(function (t) { if (!t.character) t.character = free.shift(); t.scores = [0, 0, 0, 0, 0]; t.repIdx = -1; });
-  st.stage = 0; st.round = 0; st.turn = 0; st.used = []; st.task = null; st.lastStage = null; st.joint = {score: 0, done: 0}; st.jointRep = -1;
+  st.stage = 0; st.round = 0; st.turn = 0; st.used = []; st.task = null; st.lastStage = null; st.joint = {score: 0, done: 0}; st.jointRep = -1; st.done = [];
   st.phase = 'map'; st.startedAt = this.now(); st.finishedAt = null; st.paused = false;
 };
 P.a_startStage = function (p, a, teacher) {
   if (!teacher) return 'forbidden';
   var st = this.state;
-  if (st.phase !== 'map' || st.stage >= STAGES.length) return 'locked';
+  if (st.phase !== 'map') return 'locked';
+  if (p.stage != null) {
+    var want = Number(p.stage);
+    if (!(want >= 0 && want < STAGES.length)) return 'bad';
+    if (this.doneList().indexOf(want) >= 0) return 'done';
+    st.stage = want;
+  }
+  if (st.stage >= STAGES.length) return 'locked';
   st.phase = 'play'; st.round = 0; st.turn = 0;
   this.prepareRound(); this.openTask();
 };
@@ -3294,7 +3308,7 @@ P.a_addTime = function (p, a, teacher) {
 };
 P.a_finish = function (p, a, teacher) {
   if (!teacher) return 'forbidden';
-  var st = this.state; if (st.phase !== 'map' || st.stage < STAGES.length) return 'locked';
+  var st = this.state; if (st.phase !== 'map' || (st.stage < STAGES.length && !this.doneList().length)) return 'locked';
   st.phase = 'final'; st.finishedAt = this.now();
 };
 P.a_restart = function (p, a, teacher) {
@@ -3302,7 +3316,7 @@ P.a_restart = function (p, a, teacher) {
   var st = this.state;
   st.teams.forEach(function (t) { t.scores = [0, 0, 0, 0, 0]; t.character = null; t.repIdx = -1; });
   st.phase = st.players.some(function (p) { return p.team >= 0; }) ? 'teams' : 'setup';
-  st.stage = 0; st.round = 0; st.turn = 0; st.task = null; st.used = []; st.lastStage = null; st.finishedAt = null; st.paused = false; st.joint = {score: 0, done: 0}; st.jointRep = -1;
+  st.stage = 0; st.round = 0; st.turn = 0; st.task = null; st.used = []; st.lastStage = null; st.finishedAt = null; st.paused = false; st.joint = {score: 0, done: 0}; st.jointRep = -1; st.done = [];
   st.createdAt = this.now();
 };
 
@@ -3904,14 +3918,14 @@ function total(t) { return t.scores.reduce(function (a, b) { return a + b; }, 0)
 var STATIONS = [[23, 76], [28.5, 57], [42, 43], [70, 23], [89.5, 13.5], [94, 40]];
 var CAMEL = '<svg viewBox="0 0 120 80"><g fill="#5a3a12" stroke="#f3d886" stroke-width="2"><path d="M10 40c4-10 14-12 18-6 4-12 14-16 20-6 6-12 20-12 26 0 6 2 10 6 10 14h10c2-10 8-18 16-18 4 0 6 4 4 8-6 2-8 8-8 16l-4 6H86l-2 22h-6l-2-20H40l-2 20h-6l-2-20c-8-2-16-4-20-16z"/></g><rect x="40" y="22" width="24" height="10" rx="3" fill="#b3362f" stroke="#f3d886" stroke-width="2"/></svg>';
 
-function caravanMap(st, cur) {
-  var h = '<div class="caravan-map">';
+function caravanMap(st, cur, clickable) {
+  var h = '<div class="caravan-map">', done = Array.isArray(st.done) ? st.done : [];
   STATIONS.forEach(function (p, i) {
-    var cls = i < cur ? 'done' : i === cur ? 'cur' : '';
-    h += '<div class="station ' + cls + '" style="left:' + p[0] + '%;top:' + p[1] + '%"><div class="dot">' + (i < cur ? '✓' : i + 1) + '</div><div class="lbl">' + esc(G.STAGES[i].title) + '</div></div>';
+    var isDone = done.indexOf(i) >= 0, cls = isDone ? 'done' : i === cur ? 'cur' : '';
+    if (clickable && !isDone) cls += ' pick';
+    h += '<div class="station ' + cls + '"' + (clickable && !isDone ? ' data-a="pickStage" data-s="' + i + '" title="' + (i + 1) + '-кезеңді ашу"' : '') + ' style="left:' + p[0] + '%;top:' + p[1] + '%"><div class="dot">' + (isDone ? '✓' : i + 1) + '</div><div class="lbl">' + esc(G.STAGES[i].title) + '</div></div>';
   });
-  var at = STATIONS[Math.max(0, Math.min(STATIONS.length - 1, cur <= 0 ? 0 : cur - 1))];
-  if (cur <= 0) at = [12, 82];
+  var at = st.lastStage != null && STATIONS[st.lastStage] ? STATIONS[st.lastStage] : [12, 82];
   h += '<div class="camel" id="camel" style="left:' + at[0] + '%;top:' + at[1] + '%">' + CAMEL + '</div>';
   return h + '</div>';
 }
@@ -4268,8 +4282,8 @@ function mapHTML(st) {
   var head = st.lastStage == null ? 'Керуен жолға шығады! Бірінші бекет – «' + STAGES[0].title + '»' : (st.lastStage + 1) + '-кезең аяқталды · Керуен ' + (done ? 'мәреге жетті!' : 'келесі бекетке жылжыды');
   var btn = done ? '<button class="btn gold big" data-a="finish">🏆 Қорытындыны көру</button>' :
     '<button class="btn gold big" data-a="startStage" style="font-size:1.5rem;padding:.9rem 1.4rem">▶ ' + (st.stage + 1) + '-кезеңді бастау<br><small>«' + esc(STAGES[st.stage].title) + '» — ' + esc(STAGES[st.stage].sub) + '</small></button>';
-  return topbar(st, head) + '<div class="main"><div class="map-side"><div style="flex:1;min-width:0;display:flex;justify-content:center">' + UI.caravanMap(st, st.stage) + '</div>' +
-    '<div class="score-col"><h3 class="serif" style="margin:0;color:var(--gold2);font-size:1.6rem">Жалпы есеп</h3>' + UI.scoreList(st, st.lastStage) + '<div style="flex:1"></div>' + btn + '</div></div></div>';
+  return topbar(st, head) + '<div class="main"><div class="map-side"><div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center">' + UI.caravanMap(st, st.stage, true) + '<div class="muted" style="text-align:center;font-size:1.2rem;margin-top:.5rem">👆 Кез келген бекетті басып, сол кезеңді бірден ашуға болады</div></div>' +
+    '<div class="score-col"><h3 class="serif" style="margin:0;color:var(--gold2);font-size:1.6rem">Жалпы есеп</h3>' + UI.scoreList(st, st.lastStage) + '<div style="flex:1"></div>' + btn + (!done && st.done && st.done.length ? '<button class="btn ghost sm" data-a="finish" style="margin-top:.5rem">🏆 Ойынды осында аяқтау</button>' : '') + '</div></div></div>';
 }
 function selKey(st, ti) { return st.task.key + ':' + ti; }
 function playHTML(st) {
@@ -4605,6 +4619,7 @@ var A = {
   },
   start: function () { ctl.act('start'); },
   startStage: function () { ctl.act('startStage'); },
+  pickStage: function (el) { var err = ctl.act('startStage', {stage: Number(el.dataset.s)}); if (err === 'done') toast('Бұл кезең өтіп қойған'); },
   finish: function () { ctl.act('finish'); },
   submit: function () {
     var st = ctl.state, t = st.task; if (!t) return;
