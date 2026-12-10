@@ -2863,7 +2863,7 @@ var STAGES = [
   {key:'person', title:'Жасырын тұлға',    sub:'Үш белгімен таны',          count:2, points:10, max:20},
   {key:'case',   title:'Тарихшылар кеңесі',sub:'Тарихи шешім ұсын',         count:1, points:5,  max:10},
   // 6-кезең: «Тәуелсіздікке 35 жыл» – шығармашылық тапсырма (постер). Ұпай берілмейді, 100 ұпайлық жарыс өзгермейді.
-  {key:'poster', title:'Тәуелсіздікке 35 жыл', sub:'Шығармашылық тапсырма: постер', count:1, points:0, max:0, extra:true,
+  {key:'poster', title:'Шығармашылық', sub:'Тәуелсіздікке 35 жыл: постер жасау', count:1, points:0, max:0, extra:true,
    task:'Еліміздің 35 жылдық егемендігінде қандай жетістіктер, қандай өзгерістер болғанын жазып постер жасаңыздар!'}
 ];
 var TEAM_STAGES = STAGES.filter(function (s) { return !s.extra; }).length;
@@ -4009,7 +4009,7 @@ function members(st, ti) { return st.players.filter(function (p) { return p.team
 function pname(st, id) { var p = st.players.filter(function (x) { return x.id === id; })[0]; return p ? p.name : '—'; }
 function total(t) { return t.scores.reduce(function (a, b) { return a + b; }, 0); }
 
-var STATIONS = [[23, 76], [28.5, 57], [42, 43], [70, 23], [89.5, 13.5], [94, 40]];
+var STATIONS = [[23, 76], [28.5, 57], [42, 43], [70, 23], [89.5, 13.5], [91, 40]];
 var CAMEL = '<svg viewBox="0 0 120 80"><g fill="#5a3a12" stroke="#f3d886" stroke-width="2"><path d="M10 40c4-10 14-12 18-6 4-12 14-16 20-6 6-12 20-12 26 0 6 2 10 6 10 14h10c2-10 8-18 16-18 4 0 6 4 4 8-6 2-8 8-8 16l-4 6H86l-2 22h-6l-2-20H40l-2 20h-6l-2-20c-8-2-16-4-20-16z"/></g><rect x="40" y="22" width="24" height="10" rx="3" fill="#b3362f" stroke="#f3d886" stroke-width="2"/></svg>';
 
 function caravanMap(st, cur, clickable) {
